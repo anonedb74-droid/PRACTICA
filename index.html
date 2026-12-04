@@ -396,7 +396,7 @@ function tabAzi(){
       }
       return `<div class="card"><div class="rand intre"><h3 style="margin:0;">${esc(f.nume)}</h3>${stare}</div>
         <p class="small" style="margin:4px 0 0;">Responsabil: ${r ? esc(r.nume) : '<span style="color:var(--danger);">nenumit</span>'}</p>${detalii}
-        <div class="rand fara-print"><button class="btn primar mic" onclick="trimiteWhatsApp('${c.id}','${f.id}')">Trimite linkul pe WhatsApp</button><button class="btn mic" onclick="copiazaLink('${c.id}','${f.id}')">Copiază linkul</button><button class="btn mic" onclick="completezEu('${c.id}','${f.id}')">${p ? 'Corectează' : 'Completez eu'}</button></div></div>`;
+        <div class="rand fara-print"><button class="btn primar mic" onclick="trimiteWhatsApp('${c.id}','${f.id}')">Trimite linkul pe WhatsApp</button><button class="btn mic" onclick="copiazaLink('${c.id}','${f.id}')">Copiază linkul</button><button class="btn mic" onclick="completezEu('${c.id}','${f.id}')">${p ? 'Corectează' : 'Completez eu'}</button>${p ? `<button class="btn mic pericol" onclick="stergeZi('${c.id}','${f.id}')">Șterge</button>` : ''}</div></div>`;
     }).join('');
     return `<h3 style="margin-top:18px;">Clasa ${esc(c.nume)}</h3>${carduri}`;
   }).join('');
@@ -419,6 +419,42 @@ function completezEu(cid, fid){
   };
 }
 
+/* ---------- ȘTERGERE (prezențe de probă, clase de probă) ---------- */
+// Prezența unui service într-o zi.
+function stergeZi(cid, fid){
+  const c = clasaDupaId(cid), f = c.firme.find(x => x.id === fid), zi = ziAleasa;
+  confirma(`Ștergi prezența de la ${f.nume} din ${fmtZi(zi)}? Nu se poate anula.`, async () => {
+    try{ await refZi(f.cod, zi).delete(); tinePrezenta(f.cod, zi, null); toast('Prezența a fost ștearsă.'); }
+    catch(e){ console.warn(e); toast('Nu s-a putut șterge. Verifică internetul.', 4000); }
+    deseneaza();
+  }, 'Da, șterge');
+}
+// O zi întreagă la o clasă: prezența de la toate service-urile.
+function stergeZiClasa(cid, zi){
+  const c = clasaDupaId(cid); if (!zi) return toast('Alege ziua pe care vrei s-o ștergi.');
+  const firme = c.firme.filter(f => (state.prezente[f.cod] || {})[zi]);
+  confirma(`Ștergi toată prezența clasei ${c.nume} din ${fmtZi(zi)} (${firme.length} service-uri)? Nu se poate anula.`, async () => {
+    try{ for (const f of firme){ await refZi(f.cod, zi).delete(); tinePrezenta(f.cod, zi, null); } toast(`Ziua ${fmtZi(zi)} a fost ștearsă.`); }
+    catch(e){ console.warn(e); toast('Nu s-a putut șterge tot. Verifică internetul și încearcă din nou.', 4500); }
+    deseneaza();
+  }, 'Da, șterge ziua');
+}
+// O clasă arhivată, cu tot cu prezențele și linkurile ei.
+function stergeClasa(cid){
+  const c = clasaDupaId(cid);
+  confirma(`Ștergi definitiv clasa ${c.nume}, cu toți elevii, service-urile și prezențele ei? Nu se poate anula.`, async () => {
+    try{
+      for (const f of c.firme){
+        const q = await refLista(f.cod).collection('zile').get(); const de = []; q.forEach(d => de.push(d.id));
+        for (const z of de) await refZi(f.cod, z).delete();
+        await refLista(f.cod).delete(); delete state.prezente[f.cod]; delete listePublicate[f.cod];
+      }
+      state.clase = state.clase.filter(x => x.id !== cid); saveState(); toast(`Clasa ${c.nume} a fost ștearsă.`);
+    }catch(e){ console.warn(e); toast('Nu s-a putut șterge tot. Verifică internetul și încearcă din nou.', 4500); }
+    deseneaza();
+  }, 'Da, șterge definitiv');
+}
+
 /* ---------- CLASE ---------- */
 function tabClase(){
   const lista = state.clase.filter(c => !c.arhivata).map(c => {
@@ -436,7 +472,7 @@ function tabClase(){
   const arh = state.clase.filter(c => c.arhivata);
   return `<h2>Clase</h2><p class="tab-desc">Clasele pe care le ai la practică, cu service-urile și elevii repartizați la fiecare.</p>
   <div class="rand" style="margin-bottom:14px;"><button class="btn inchis" onclick="editClasa('')">+ Clasă nouă</button></div>${lista || '<div class="card"><p style="margin:0;">Nu ai nicio clasă încă. Apasă „+ Clasă nouă”.</p></div>'}
-  ${arh.length ? `<h3 style="margin-top:20px;">Arhivate</h3>${arh.map(c => `<div class="card rand intre"><span>Clasa ${esc(c.nume)}</span><button class="btn mic" onclick="clasaDupaId('${c.id}').arhivata=false;saveState();deseneaza()">Readu</button></div>`).join('')}` : ''}
+  ${arh.length ? `<h3 style="margin-top:20px;">Arhivate</h3>${arh.map(c => `<div class="card rand intre"><span>Clasa ${esc(c.nume)}</span><span class="rand"><button class="btn mic" onclick="clasaDupaId('${c.id}').arhivata=false;saveState();deseneaza()">Readu</button><button class="btn mic pericol" onclick="stergeClasa('${c.id}')">Șterge definitiv</button></span></div>`).join('')}` : ''}
   <input type="file" id="fisier-excel" accept=".xlsx,.xls" style="display:none;" onchange="importaExcel(this)">`;
 }
 function editClasa(id){
@@ -480,7 +516,7 @@ function editElev(cid, eid, fid){
 }
 function seteazaResponsabil(cid, fid, eid){ clasaDupaId(cid).firme.find(f => f.id === fid).responsabilId = eid; saveState(); toast(eid ? 'Responsabil numit.' : 'Responsabil scos.'); }
 function arhiveazaFirma(cid, fid){ const f = clasaDupaId(cid).firme.find(x => x.id === fid); confirma(`Arhivezi service-ul „${f.nume}”? Linkul lui nu va mai funcționa, dar prezențele rămân în evidență.`, () => { f.arhivata = true; saveState(); deseneaza(); }, 'Da, arhivează'); }
-function arhiveazaClasa(cid){ const c = clasaDupaId(cid); confirma(`Arhivezi clasa ${c.nume}? Linkurile ei nu vor mai funcționa, dar datele rămân și o poți readuce oricând.`, () => { c.arhivata = true; saveState(); deseneaza(); }, 'Da, arhivează'); }
+function arhiveazaClasa(cid){ const c = clasaDupaId(cid); confirma(`Arhivezi clasa ${c.nume}? Linkurile ei nu vor mai funcționa, dar datele rămân; o poți readuce oricând sau, dacă a fost o probă, o poți șterge definitiv din „Arhivate”.`, () => { c.arhivata = true; saveState(); deseneaza(); }, 'Da, arhivează'); }
 
 /* Import din Excelul de repartizare: caută rândul de antet cu „NUMELE … ELEVULUI” și „DENUMIRE AGENT”. */
 let clasaImport = '';
@@ -532,7 +568,7 @@ function importaExcel(input){
 let seIncarca = false, incarcatPentru = '';
 async function incarcaPrezente(c){
   seIncarca = true;
-  try{ for (const f of c.firme){ const q = await refLista(f.cod).collection('zile').get(); state.prezente[f.cod] = state.prezente[f.cod] || {}; q.forEach(d => { state.prezente[f.cod][d.id] = dateZi(d); }); } saveStateNow(); incarcatPentru = c.id; }
+  try{ for (const f of c.firme){ const q = await refLista(f.cod).collection('zile').get(); const nou = {}; q.forEach(d => { nou[d.id] = dateZi(d); }); state.prezente[f.cod] = nou; } saveStateNow(); incarcatPentru = c.id; }
   catch(e){ console.warn(e); toast('Nu am putut aduce prezențele din nor; le arăt pe cele de pe dispozitiv.', 4500); incarcatPentru = c.id; }
   seIncarca = false; if (tab === 'prezenta') deseneaza();
 }
@@ -560,7 +596,7 @@ function tabPrezenta(){
   });
   return `<h2>Prezență</h2><p class="tab-desc fara-print">Centralizatorul pe zile: P = prezent, A = absent, – = service-ul nu a trimis prezența în ziua aceea.</p>
   <div class="card rand intre fara-print"><label class="small">Clasa <select onchange="clasaAleasa=this.value;deseneaza()">${clase.map(x => `<option value="${x.id}" ${x.id === c.id ? 'selected' : ''}>${esc(x.nume)}</option>`).join('')}</select></label>
-    <div class="rand"><button class="btn mic" onclick="incarcatPentru='';deseneaza()">Reîmprospătează</button><button class="btn mic" onclick="window.print()">Tipărește / Salvează PDF</button><button class="btn mic primar" onclick="exportExcel()">Export Excel</button></div></div>
+    <div class="rand">${zile.length ? `<select id="zi-sterge" aria-label="Ziua de șters"><option value="">Șterge o zi…</option>${zile.map(z => `<option value="${z}">${fmtZi(z)}</option>`).join('')}</select><button class="btn mic pericol" onclick="stergeZiClasa('${c.id}', document.getElementById('zi-sterge').value)">Șterge ziua</button>` : ''}<button class="btn mic" onclick="incarcatPentru='';deseneaza()">Reîmprospătează</button><button class="btn mic" onclick="window.print()">Tipărește / Salvează PDF</button><button class="btn mic primar" onclick="exportExcel()">Export Excel</button></div></div>
   <div class="numai-print"><h2>Prezența la practica comasată — clasa ${esc(c.nume)}</h2><p>Coordonator: ${esc(state.setari.coordonator)}</p></div>
   <div class="card">${seIncarca ? '<p class="small">Se aduc prezențele…</p>' : ''}${zile.length ? `<div class="tabel-wrap"><table><tr><th class="c">Nr.</th><th>Elev</th>${zile.map(z => `<th class="c">${z.slice(8)}.${z.slice(5, 7)}</th>`).join('')}<th class="c">Absențe</th></tr>${randuri}</table></div>` : '<p style="margin:0;">Încă nu a fost trimisă nicio prezență pentru această clasă.</p>'}</div>`;
 }
