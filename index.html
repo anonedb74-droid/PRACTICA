@@ -69,6 +69,8 @@
   th{background:#EEF1F5; font-weight:600;}
   td.c,th.c{text-align:center;}
   .tabel-wrap{overflow-x:auto;}
+  td.celula{cursor:pointer;} td.celula:hover{outline:2px solid var(--track); outline-offset:-2px;}
+  @media print{ td.celula{outline:none !important;} }
   td.P{color:var(--ok); font-weight:700;} td.A{color:var(--danger); font-weight:700; background:#FBEFEE;}
   .lista-bife{list-style:none; margin:0; padding:0;}
   .lista-bife li{display:flex; align-items:center; gap:12px; padding:12px 10px; border:1px solid var(--border); border-radius:10px; margin-bottom:8px; background:#fff; cursor:pointer; font-size:17px; font-weight:600; user-select:none;}
@@ -377,6 +379,10 @@ function bannerBackup(){
   return zile >= 14 ? `<div class="banner fara-print">${state.setari.ultimBackup ? 'Nu ai mai făcut o copie de siguranță de ' + zile + ' zile' : 'Nu ai făcut încă nicio copie de siguranță'}. <a href="#" onclick="mergiLa('setari');return false;">Fă una acum</a>.</div>` : '';
 }
 
+const textDeLa = p => p.deLa === 'coordonator' ? 'Completat de tine' : p.deLa === 'corectat' ? 'Trimis de responsabil, corectat de tine' : 'Trimis de responsabil';
+// O corectură a coordonatorului păstrează faptul că prezența a venit de la responsabil.
+const deLaCorectura = p => (p && p.deLa !== 'coordonator') ? 'corectat' : 'coordonator';
+
 /* ---------- AZI ---------- */
 function tabAzi(){
   const clase = claseActive().filter(c => c.firme.some(f => !f.arhivata));
@@ -392,7 +398,7 @@ function tabAzi(){
         stare = `<span class="eticheta ${tarziu ? 'tarziu' : 'ok'}">${tarziu ? 'Trimis târziu' : 'Trimis'} ${esc(oraDin(p.prima || p.trimisLa))}</span>`;
         detalii = `<p style="margin:8px 0;"><b>${p.prezenti.length} prezenți</b> din ${p.prezenti.length + p.absenti.length}${p.absenti.length ? ` · <span style="color:var(--danger);">Absenți: ${esc(p.absenti.map(id => numeElev(c, id)).join(', '))}</span>` : ' · nu lipsește nimeni'}</p>`
           + (p.obs ? `<p class="small" style="margin:0 0 8px;">Observații: ${esc(p.obs)}</p>` : '')
-          + `<p class="small" style="margin:0 0 8px;">${p.deLa === 'coordonator' ? 'Completat de tine' : 'Trimis de responsabil'}${p.trimisLa && p.prima && p.trimisLa - p.prima > 60000 ? ` · modificat la ${esc(oraDin(p.trimisLa))}` : ''}</p>`;
+          + `<p class="small" style="margin:0 0 8px;">${textDeLa(p)}${p.trimisLa && p.prima && p.trimisLa - p.prima > 60000 ? ` · modificat la ${esc(oraDin(p.trimisLa))}` : ''}</p>`;
       }
       return `<div class="card"><div class="rand intre"><h3 style="margin:0;">${esc(f.nume)}</h3>${stare}</div>
         <p class="small" style="margin:4px 0 0;">Responsabil: ${r ? esc(r.nume) : '<span style="color:var(--danger);">nenumit</span>'}</p>${detalii}
@@ -409,12 +415,12 @@ function completezEu(cid, fid){
   window._bif = bif;
   const lista = () => el.map(e => `<li class="${bif.has(e.id) ? 'da' : ''}" onclick="_bif.has('${e.id}')?_bif.delete('${e.id}'):_bif.add('${e.id}'); document.getElementById('m-lista').innerHTML=_listaM()"><span class="bifa">${bif.has(e.id) ? '✓' : ''}</span><span>${esc(e.nume)}</span><span class="stare">${bif.has(e.id) ? 'PREZENT' : 'ABSENT'}</span></li>`).join('');
   window._listaM = lista;
-  modal(`<h3>${esc(f.nume)} — ${esc(fmtZi(ziAleasa))}</h3><p class="small">Atinge elevii prezenți. Completarea ta apare ca „Completat de tine”.</p><ul class="lista-bife" id="m-lista">${lista()}</ul>
+  modal(`<h3>${esc(f.nume)} — ${esc(fmtZi(ziAleasa))}</h3><p class="small">Atinge elevii ca să-i treci prezenți sau absenți, apoi apasă „Salvează”.</p><ul class="lista-bife" id="m-lista">${lista()}</ul>
     <label class="camp">Observații<textarea id="m-obs" maxlength="500">${esc(p ? p.obs : '')}</textarea></label>
     <div class="rand" style="justify-content:flex-end;"><button class="btn" onclick="inchideModal()">Renunț</button><button class="btn inchis" id="m-salv">Salvează</button></div>`);
   $('#m-salv').onclick = async () => {
     const obs = $('#m-obs').value.slice(0, 500);
-    try{ await scrieZi(f.cod, ziAleasa, el.filter(e => bif.has(e.id)).map(e => e.id), el.filter(e => !bif.has(e.id)).map(e => e.id), obs, 'coordonator'); inchideModal(); toast('Prezența a fost salvată.'); tinePrezenta(f.cod, ziAleasa, dateZi(await refZi(f.cod, ziAleasa).get())); deseneaza(); }
+    try{ await scrieZi(f.cod, ziAleasa, el.filter(e => bif.has(e.id)).map(e => e.id), el.filter(e => !bif.has(e.id)).map(e => e.id), obs, deLaCorectura(p)); inchideModal(); toast('Prezența a fost salvată.'); tinePrezenta(f.cod, ziAleasa, dateZi(await refZi(f.cod, ziAleasa).get())); deseneaza(); }
     catch(e){ console.warn(e); toast('Nu s-a putut salva. Verifică internetul.', 4000); }
   };
 }
@@ -590,15 +596,37 @@ function tabPrezenta(){
     const el = c.elevi.filter(e => e.firmaId === f.id && (!e.arhivat || zile.some(z => stareElev(c, e, z)))).sort((a, b) => a.nume.localeCompare(b.nume, 'ro'));
     if (!el.length) return;
     randuri += `<tr><th colspan="${zile.length + 3}">${esc(f.nume)}</th></tr>` + el.map((e, i) => {
-      let abs = 0; const celule = zile.map(z => { const s = stareElev(c, e, z); if (s === 'A') abs++; return `<td class="c ${s}">${s || '–'}</td>`; }).join('');
+      let abs = 0; const celule = zile.map(z => { const s = stareElev(c, e, z); if (s === 'A') abs++; return `<td class="c ${s} celula" title="Atinge ca să modifici" onclick="editCelula('${c.id}','${e.id}','${z}')">${s || '–'}</td>`; }).join('');
       return `<tr><td class="c">${i + 1}</td><td style="white-space:nowrap;">${esc(e.nume)}</td>${celule}<td class="c"><b>${abs}</b></td></tr>`;
     }).join('');
   });
-  return `<h2>Prezență</h2><p class="tab-desc fara-print">Centralizatorul pe zile: P = prezent, A = absent, – = service-ul nu a trimis prezența în ziua aceea.</p>
+  return `<h2>Prezență</h2><p class="tab-desc fara-print">Centralizatorul pe zile: P = prezent, A = absent, – = service-ul nu a trimis prezența în ziua aceea. <b>Atinge o căsuță ca s-o modifici.</b></p>
   <div class="card rand intre fara-print"><label class="small">Clasa <select onchange="clasaAleasa=this.value;deseneaza()">${clase.map(x => `<option value="${x.id}" ${x.id === c.id ? 'selected' : ''}>${esc(x.nume)}</option>`).join('')}</select></label>
     <div class="rand">${zile.length ? `<select id="zi-sterge" aria-label="Ziua de șters"><option value="">Șterge o zi…</option>${zile.map(z => `<option value="${z}">${fmtZi(z)}</option>`).join('')}</select><button class="btn mic pericol" onclick="stergeZiClasa('${c.id}', document.getElementById('zi-sterge').value)">Șterge ziua</button>` : ''}<button class="btn mic" onclick="incarcatPentru='';deseneaza()">Reîmprospătează</button><button class="btn mic" onclick="window.print()">Tipărește / Salvează PDF</button><button class="btn mic primar" onclick="exportExcel()">Export Excel</button></div></div>
   <div class="numai-print"><h2>Prezența la practica comasată — clasa ${esc(c.nume)}</h2><p>Coordonator: ${esc(state.setari.coordonator)}</p></div>
   <div class="card">${seIncarca ? '<p class="small">Se aduc prezențele…</p>' : ''}${zile.length ? `<div class="tabel-wrap"><table><tr><th class="c">Nr.</th><th>Elev</th>${zile.map(z => `<th class="c">${z.slice(8)}.${z.slice(5, 7)}</th>`).join('')}<th class="c">Absențe</th></tr>${randuri}</table></div>` : '<p style="margin:0;">Încă nu a fost trimisă nicio prezență pentru această clasă.</p>'}</div>`;
+}
+
+// Corectarea unei căsuțe din centralizator.
+function editCelula(cid, eid, zi){
+  const c = clasaDupaId(cid), e = c.elevi.find(x => x.id === eid); if (!e) return;
+  // service-ul care are elevul în prezența din ziua aceea; altfel service-ul lui de acum
+  let f = c.firme.find(x => { const p = (state.prezente[x.cod] || {})[zi]; return p && (p.prezenti.includes(eid) || p.absenti.includes(eid)); }) || c.firme.find(x => x.id === e.firmaId);
+  if (!f) return;
+  const p = (state.prezente[f.cod] || {})[zi];
+  if (!p){ ziAleasa = zi; return completezEu(cid, f.id); }   // service-ul n-a trimis: completezi toată lista
+  const s = stareElev(c, e, zi);
+  modal(`<h3>${esc(e.nume)}</h3><p class="small" style="margin-top:-4px;">${esc(f.nume)} · ${esc(fmtZi(zi))} · acum: <b>${s === 'P' ? 'prezent' : s === 'A' ? 'absent' : 'netrecut'}</b></p>
+    <div class="rand"><button class="btn" style="flex:1; color:var(--ok); border-color:var(--ok);" id="ed-p">Prezent</button><button class="btn" style="flex:1; color:var(--danger); border-color:var(--danger);" id="ed-a">Absent</button></div>
+    <div class="rand intre" style="margin-top:14px;"><button class="btn mic" id="ed-tot">Toată lista service-ului…</button><button class="btn" onclick="inchideModal()">Renunț</button></div>`);
+  const pune = async prezent => {
+    const prez = p.prezenti.filter(x => x !== eid), abs = p.absenti.filter(x => x !== eid);
+    (prezent ? prez : abs).push(eid);
+    try{ await scrieZi(f.cod, zi, prez, abs, p.obs || '', deLaCorectura(p)); tinePrezenta(f.cod, zi, dateZi(await refZi(f.cod, zi).get())); inchideModal(); toast(`${e.nume}: ${prezent ? 'prezent' : 'absent'} pe ${fmtZi(zi)}.`); deseneaza(); }
+    catch(err){ console.warn(err); toast('Nu s-a putut salva. Verifică internetul.', 4000); }
+  };
+  $('#ed-p').onclick = () => pune(true); $('#ed-a').onclick = () => pune(false);
+  $('#ed-tot').onclick = () => { inchideModal(); ziAleasa = zi; completezEu(cid, f.id); };
 }
 
 /* ---------- Export Excel: toate datele, câte o foaie fiecare (pentru citit; restaurarea se face din JSON) ---------- */
@@ -616,7 +644,7 @@ function exportExcel(){
         elevi.push([c.nume, f.nume, e.nume, e.telefon, f.responsabilId === e.id ? 'da' : '', e.arhivat ? 'da' : '']);
       });
       Object.keys(state.prezente[f.cod] || {}).sort().forEach(z => { const p = state.prezente[f.cod][z]; if (!p) return;
-        trimiteri.push([c.nume, f.nume, fmtZi(z), p.prima ? oraDin(p.prima) : '', eIntarziat(p.prima, z, c.oraLimita) ? 'nu' : 'da', p.trimisLa ? oraDin(p.trimisLa) : '', p.deLa === 'coordonator' ? 'coordonator' : 'responsabil', p.prezenti.length, p.absenti.length, p.absenti.map(id => numeElev(c, id)).join(', '), p.obs]); });
+        trimiteri.push([c.nume, f.nume, fmtZi(z), p.prima ? oraDin(p.prima) : '', eIntarziat(p.prima, z, c.oraLimita) ? 'nu' : 'da', p.trimisLa ? oraDin(p.trimisLa) : '', p.deLa === 'coordonator' ? 'coordonator' : p.deLa === 'corectat' ? 'responsabil, corectat de coordonator' : 'responsabil', p.prezenti.length, p.absenti.length, p.absenti.map(id => numeElev(c, id)).join(', '), p.obs]); });
     });
     foaie('Prezență ' + c.nume, m);
   });
