@@ -1,6 +1,6 @@
 // Service worker pentru Practică — prezență.
 // Rețeaua întâi (ca să vină mereu ultima versiune), apoi cache, ca aplicația să se deschidă și fără semnal.
-const CACHE_NAME = 'practica-cache-v3';
+const CACHE_NAME = 'practica-cache-v4';
 const FILES_DE_CACHE = ['./', './index.html', './manifest.json', './icon-192.png', './icon-512.png', './xlsx.full.min.js'];
 
 self.addEventListener('install', (event) => {

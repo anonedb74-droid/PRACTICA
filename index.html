@@ -91,6 +91,7 @@
   details.firma summary{padding:12px 14px; cursor:pointer; font-weight:700;}
   details.firma .in{padding:0 14px 14px;}
   .numai-print{display:none;}
+  button.bifa-cat.da{background:#DDF0E4; border-color:var(--ok); color:var(--ok);}
   @media print{
     header, nav, .fara-print, #toast{display:none !important;}
     #app{height:auto; display:block;} .body-wrap{display:block; overflow:visible;} main{overflow:visible; padding:0;}
@@ -235,7 +236,7 @@ async function scrieZi(cod, zi, prezenti, absenti, obs, deLa){
    ===================================================================== */
 let state = null, utilizator = null, tab = 'azi', ziAleasa = ziAzi(), clasaAleasa = '';
 const ascultatori = {}; let ziAscultata = '';
-const stareGoala = () => ({v: 1, actualizat: 0, clase: [], setari: {coordonator: '', ultimBackup: 0}, prezente: {}});
+const stareGoala = () => ({v: 1, actualizat: 0, clase: [], setari: {coordonator: '', ultimBackup: 0}, prezente: {}, catalog: {}});
 const cheieLocala = () => 'practica_state_v1_' + utilizator.uid;
 const refStare = () => db.collection('practica').doc(utilizator.uid).collection('date').doc('stare');
 
@@ -244,6 +245,7 @@ function migreazaDate(s){
   s = Object.assign(stareGoala(), s || {});
   s.setari = Object.assign({coordonator: '', ultimBackup: 0}, s.setari || {});
   s.prezente = s.prezente || {};
+  s.catalog = s.catalog || {};   // absențele trecute în catalogul electronic: 'idElev|zi' -> când s-a bifat
   (s.clase || []).forEach(c => {
     c.id = c.id || uid(); c.oraLimita = c.oraLimita || '08:30'; c.firme = c.firme || []; c.elevi = c.elevi || []; c.arhivata = !!c.arhivata;
     c.firme.forEach(f => { f.id = f.id || uid(); f.cod = f.cod || codSecret(); f.responsabilId = f.responsabilId || ''; f.arhivata = !!f.arhivata; });
@@ -359,8 +361,8 @@ function asculta(zi){
 }
 
 /* ---------- cadrul aplicației ---------- */
-const TABURI = [['azi', 'Azi'], ['clase', 'Clase'], ['prezenta', 'Prezență'], ['setari', 'Setări']];
-function mergiLa(t){ tab = t; deseneaza(); $('main').scrollTop = 0; }
+const TABURI = [['azi', 'Azi'], ['clase', 'Clase'], ['prezenta', 'Prezență'], ['raport', 'Raport'], ['setari', 'Setări']];
+function mergiLa(t){ if (t === 'raport') incarcatPentru = ''; tab = t; deseneaza(); $('main').scrollTop = 0; }
 function deseneaza(){
   if (!state) return;
   const y = $('main') ? $('main').scrollTop : 0;
@@ -368,10 +370,10 @@ function deseneaza(){
   $('#app').innerHTML = `
   <header><div style="min-width:0;"><h1>Practică — prezență</h1><div class="sub">${esc(state.setari.coordonator || utilizator.email)}</div></div>
     <div class="dreapta"><div><div id="nor">${textNor()}</div><div id="salvat">${ultimaSalvare ? 'Salvat ' + ultimaSalvare.toLocaleTimeString('ro-RO') : ''}</div></div></div></header>
-  <div class="body-wrap"><nav class="sidebar">${butoane}</nav><main>${({azi: tabAzi, clase: tabClase, prezenta: tabPrezenta, setari: tabSetari})[tab]()}</main></div>
+  <div class="body-wrap"><nav class="sidebar">${butoane}</nav><main>${({azi: tabAzi, clase: tabClase, prezenta: tabPrezenta, raport: tabRaport, setari: tabSetari})[tab]()}</main></div>
   <nav class="bottombar">${butoane}</nav>`;
   $('main').scrollTop = y;
-  if (tab === 'azi') asculta(ziAleasa); else if (tab !== 'prezenta') opresteAscultatori();
+  if (tab === 'azi') asculta(ziAleasa); else opresteAscultatori();
 }
 function bannerBackup(){
   if (!state.clase.length) return '';
@@ -576,7 +578,7 @@ async function incarcaPrezente(c){
   seIncarca = true;
   try{ for (const f of c.firme){ const q = await refLista(f.cod).collection('zile').get(); const nou = {}; q.forEach(d => { nou[d.id] = dateZi(d); }); state.prezente[f.cod] = nou; } saveStateNow(); incarcatPentru = c.id; }
   catch(e){ console.warn(e); toast('Nu am putut aduce prezențele din nor; le arăt pe cele de pe dispozitiv.', 4500); incarcatPentru = c.id; }
-  seIncarca = false; if (tab === 'prezenta') deseneaza();
+  seIncarca = false; if (tab === 'prezenta' || tab === 'raport') deseneaza();
 }
 function zileClasa(c){ const z = new Set(); c.firme.forEach(f => Object.keys(state.prezente[f.cod] || {}).forEach(k => z.add(k))); return Array.from(z).sort(); }
 // Starea unui elev într-o zi: 'P', 'A' sau '' (service-ul n-a trimis prezența ori elevul nu era pe listă).
@@ -629,6 +631,60 @@ function editCelula(cid, eid, zi){
   $('#ed-tot').onclick = () => { inchideModal(); ziAleasa = zi; completezEu(cid, f.id); };
 }
 
+/* ---------- RAPORT: absențele până la o dată, cu bifa „trecută în catalog” ---------- */
+let raportPana = '', raportToate = false;   // raportPana gol = azi
+const cheieCat = (eid, zi) => eid + '|' + zi;
+function absenteRaport(c, pana){
+  const zile = zileClasa(c).filter(z => z <= pana);
+  return c.elevi.slice().sort((a, b) => a.nume.localeCompare(b.nume, 'ro'))
+    .map(e => ({e, zile: zile.filter(z => stareElev(c, e, z) === 'A')})).filter(x => x.zile.length);
+}
+function tabRaport(){
+  const clase = state.clase.filter(c => !c.arhivata);
+  if (!clase.length) return `<h2>Raport absențe</h2><div class="card"><p style="margin:0;">Nu ai nicio clasă încă.</p></div>`;
+  if (!clasaDupaId(clasaAleasa) || clasaDupaId(clasaAleasa).arhivata) clasaAleasa = clase[0].id;
+  const c = clasaDupaId(clasaAleasa);
+  if (incarcatPentru !== c.id && !seIncarca) incarcaPrezente(c);
+  const pana = raportPana || ziAzi(), toate = absenteRaport(c, pana);
+  let total = 0, trecute = 0;
+  toate.forEach(x => x.zile.forEach(z => { total++; if (state.catalog[cheieCat(x.e.id, z)]) trecute++; }));
+  const ramase = total - trecute;
+  const randuri = toate.map(x => {
+    const zile = x.zile.filter(z => raportToate || !state.catalog[cheieCat(x.e.id, z)]);
+    if (!zile.length) return '';
+    const bife = zile.map(z => { const da = !!state.catalog[cheieCat(x.e.id, z)];
+      return `<button class="btn mic bifa-cat ${da ? 'da' : ''}" aria-pressed="${da}" onclick="comutaCatalog('${x.e.id}','${z}')">${da ? '☑' : '☐'} ${fmtZi(z)}</button>`; }).join('');
+    return `<tr><td><b>${esc(x.e.nume)}</b></td><td><div class="rand" style="gap:6px;">${bife}</div></td><td class="c">${x.zile.length}</td></tr>`;
+  }).join('');
+  // Bifate în catalog, dar între timp prezența a fost corectată sau ștearsă: trebuie scoase și din catalog.
+  const nepotrivite = [];
+  if (!seIncarca) c.elevi.forEach(e => Object.keys(state.catalog).forEach(k => {
+    const [eid, z] = k.split('|'); if (eid === e.id && z <= pana && stareElev(c, e, z) !== 'A') nepotrivite.push({e, z});
+  }));
+  const gol = !total ? 'Nu există absențe până la această dată.' : 'Toate absențele până la această dată sunt trecute în catalog. ✔';
+  return `<h2>Raport absențe</h2><p class="tab-desc fara-print">Atinge o dată după ce ai trecut absența în catalogul electronic.</p>
+  <div class="card rand intre fara-print"><div class="rand"><label class="small">Clasa <select onchange="clasaAleasa=this.value;deseneaza()">${clase.map(x => `<option value="${x.id}" ${x.id === c.id ? 'selected' : ''}>${esc(x.nume)}</option>`).join('')}</select></label>
+      <label class="small">Până la <input type="date" value="${pana}" onchange="raportPana=this.value===ziAzi()?'':this.value;deseneaza()"></label></div>
+    <div class="rand"><label class="small"><input type="checkbox" style="min-height:0;" ${raportToate ? 'checked' : ''} onchange="raportToate=this.checked;deseneaza()"> Arată și absențele trecute</label></div>
+    <div class="rand"><button class="btn primar" ${seIncarca || !ramase ? 'disabled' : ''} onclick="bifeazaTotRaport()">Bifează tot din raport (${ramase})</button><button class="btn mic" onclick="incarcatPentru='';deseneaza()">Reîmprospătează</button><button class="btn mic" onclick="window.print()">Tipărește / Salvează PDF</button></div></div>
+  <div class="numai-print"><h2>Raport absențe — clasa ${esc(c.nume)}, până la ${fmtZi(pana)}</h2><p>Coordonator: ${esc(state.setari.coordonator)} · ☑ = trecută în catalog</p></div>
+  ${nepotrivite.length ? `<div class="banner rosu"><b>De scos din catalog</b> — bifate ca trecute, dar elevul nu mai apare absent:${nepotrivite.map(x => `<div class="rand intre" style="margin-top:8px;"><span>${esc(x.e.nume)}, ${fmtZi(x.z)}</span><button class="btn mic fara-print" onclick="comutaCatalog('${x.e.id}','${x.z}')">Am scos-o</button></div>`).join('')}</div>` : ''}
+  <div class="card">${seIncarca ? '<p class="small">Se aduc prezențele…</p>' : `<p style="margin:0 0 10px;"><b>${total}</b> absențe · ${trecute} trecute în catalog · <b>${ramase}</b> de trecut</p>`}
+    ${randuri ? `<div class="tabel-wrap"><table><tr><th>Elev</th><th>Absențe</th><th class="c">Total</th></tr>${randuri}</table></div>` : (seIncarca ? '' : `<p style="margin:0;">${gol}</p>`)}</div>`;
+}
+function comutaCatalog(eid, zi){
+  const k = cheieCat(eid, zi);
+  if (state.catalog[k]) delete state.catalog[k]; else state.catalog[k] = Date.now();
+  saveState(); deseneaza();
+}
+function bifeazaTotRaport(){
+  const c = clasaDupaId(clasaAleasa), pana = raportPana || ziAzi(), chei = [];
+  absenteRaport(c, pana).forEach(x => x.zile.forEach(z => { const k = cheieCat(x.e.id, z); if (!state.catalog[k]) chei.push(k); }));
+  confirma(`Marchezi ca trecute în catalog toate cele ${chei.length} absențe netrecute ale clasei ${c.nume}, până la ${fmtZi(pana)}?`, () => {
+    chei.forEach(k => { state.catalog[k] = Date.now(); }); saveState(); deseneaza(); toast(`${chei.length} absențe bifate.`);
+  }, 'Da, bifează tot');
+}
+
 /* ---------- Export Excel: toate datele, câte o foaie fiecare (pentru citit; restaurarea se face din JSON) ---------- */
 function exportExcel(){
   if (typeof XLSX === 'undefined') return toast('Exportul Excel nu e gata încă; încearcă din nou în câteva secunde.');
@@ -648,6 +704,9 @@ function exportExcel(){
     });
     foaie('Prezență ' + c.nume, m);
   });
+  const catalog = [['Clasa', 'Elev', 'Ziua absenței', 'Trecută în catalog']];
+  state.clase.forEach(c => absenteRaport(c, '9999-12-31').forEach(x => x.zile.forEach(z => catalog.push([c.nume, x.e.nume, fmtZi(z), state.catalog[cheieCat(x.e.id, z)] ? 'da' : 'nu']))));
+  foaie('Catalog', catalog);
   foaie('Trimiteri', trimiteri); foaie('Elevi', elevi);
   XLSX.writeFile(wb, `practica-prezenta-${ziAzi()}.xlsx`);
 }
@@ -663,7 +722,7 @@ function tabSetari(){
     <div class="rand"><button class="btn inchis" onclick="backupJSON()">Salvează copia (JSON)</button><button class="btn" onclick="document.getElementById('fisier-json').click()">Restaurează din copie</button><button class="btn primar" onclick="exportExcel()">Export Excel</button></div>
     <p class="small" style="margin-bottom:0;">Ultima copie: ${state.setari.ultimBackup ? new Date(state.setari.ultimBackup).toLocaleString('ro-RO') : 'niciodată'}</p>
     <input type="file" id="fisier-json" accept=".json,application/json" style="display:none;" onchange="restaureazaJSON(this)"></div>
-  <div class="card"><h3>Cum funcționează</h3><ol style="margin:0; padding-left:20px; line-height:1.6;"><li>În <b>Clase</b> adaugi clasa și imporți repartizarea din Excel.</li><li>La fiecare service alegi elevul responsabil.</li><li>În <b>Azi</b> apeși „Trimite linkul pe WhatsApp”. Linkul rămâne același în fiecare zi.</li><li>Responsabilul bifează prezenții și trimite; prezența apare aici imediat.</li></ol></div>`;
+  <div class="card"><h3>Cum funcționează</h3><ol style="margin:0; padding-left:20px; line-height:1.6;"><li>În <b>Clase</b> adaugi clasa și imporți repartizarea din Excel.</li><li>La fiecare service alegi elevul responsabil.</li><li>În <b>Azi</b> apeși „Trimite linkul pe WhatsApp”. Linkul rămâne același în fiecare zi.</li><li>Responsabilul bifează prezenții și trimite; prezența apare aici imediat.</li><li>În <b>Raport</b> alegi data, vezi absențele și le bifezi pe cele trecute în catalogul electronic.</li></ol></div>`;
 }
 async function backupJSON(){
   const nume = `practica-backup-${ziAzi()}.json`, text = JSON.stringify(state, null, 1);
