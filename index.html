@@ -69,6 +69,7 @@
   th{background:#EEF1F5; font-weight:600;}
   td.c,th.c{text-align:center;}
   .tabel-wrap{overflow-x:auto;}
+  .zi-sapt{display:block; font-size:11px; font-weight:400; color:var(--muted);}
   td.celula{cursor:pointer;} td.celula:hover{outline:2px solid var(--track); outline-offset:-2px;}
   @media print{ td.celula{outline:none !important;} }
   td.P{color:var(--ok); font-weight:700;} td.A{color:var(--danger); font-weight:700; background:#FBEFEE;}
@@ -136,6 +137,8 @@ function ziAzi(){ return new Intl.DateTimeFormat('en-CA', {timeZone: FUS, year:'
 function ziDin(ms){ return new Intl.DateTimeFormat('en-CA', {timeZone: FUS, year:'numeric', month:'2-digit', day:'2-digit'}).format(new Date(ms)); }
 function oraDin(ms){ return new Intl.DateTimeFormat('ro-RO', {timeZone: FUS, hour:'2-digit', minute:'2-digit', hour12:false}).format(new Date(ms)); }
 function fmtZi(zi){ const [a, l, z] = zi.split('-'); return `${z}.${l}.${a}`; }
+// Ziua săptămânii, scrisă mic: luni, marți, …
+function ziSapt(zi){ const [a, l, z] = zi.split('-').map(Number); return ['duminică', 'luni', 'marți', 'miercuri', 'joi', 'vineri', 'sâmbătă'][new Date(Date.UTC(a, l - 1, z)).getUTCDay()]; }
 function fmtZiLunga(zi){ const [a, l, z] = zi.split('-').map(Number); return new Intl.DateTimeFormat('ro-RO', {weekday:'long', day:'numeric', month:'long', year:'numeric', timeZone:'UTC'}).format(new Date(Date.UTC(a, l - 1, z))); }
 // REGULA: prezența e „la timp” dacă PRIMA trimitere s-a făcut în ziua respectivă, cel târziu la ora-limită.
 function eIntarziat(primaMs, zi, oraLimita){
@@ -608,7 +611,7 @@ function tabPrezenta(){
   <div class="card rand intre fara-print"><label class="small">Clasa <select onchange="clasaAleasa=this.value;deseneaza()">${clase.map(x => `<option value="${x.id}" ${x.id === c.id ? 'selected' : ''}>${esc(x.nume)}</option>`).join('')}</select></label>
     <div class="rand">${zile.length ? `<select id="zi-sterge" aria-label="Ziua de șters"><option value="">Șterge o zi…</option>${zile.map(z => `<option value="${z}">${fmtZi(z)}</option>`).join('')}</select><button class="btn mic pericol" onclick="stergeZiClasa('${c.id}', document.getElementById('zi-sterge').value)">Șterge ziua</button>` : ''}<button class="btn mic" onclick="incarcatPentru='';deseneaza()">Reîmprospătează</button><button class="btn mic" onclick="window.print()">Tipărește / Salvează PDF</button><button class="btn mic primar" onclick="exportExcel()">Export Excel</button></div></div>
   <div class="numai-print"><h2>Prezența la practica comasată — clasa ${esc(c.nume)}</h2><p>Coordonator: ${esc(state.setari.coordonator)} · A✓ = absență trecută în catalog</p></div>
-  <div class="card">${seIncarca ? '<p class="small">Se aduc prezențele…</p>' : ''}${zile.length ? `<div class="tabel-wrap"><table><tr><th class="c">Nr.</th><th>Elev</th>${zile.map(z => `<th class="c">${z.slice(8)}.${z.slice(5, 7)}</th>`).join('')}<th class="c">Absențe</th></tr>${randuri}</table></div>` : '<p style="margin:0;">Încă nu a fost trimisă nicio prezență pentru această clasă.</p>'}</div>`;
+  <div class="card">${seIncarca ? '<p class="small">Se aduc prezențele…</p>' : ''}${zile.length ? `<div class="tabel-wrap"><table><tr><th class="c">Nr.</th><th>Elev</th>${zile.map(z => `<th class="c">${z.slice(8)}.${z.slice(5, 7)}<span class="zi-sapt">${ziSapt(z)}</span></th>`).join('')}<th class="c">Absențe</th></tr>${randuri}</table></div>` : '<p style="margin:0;">Încă nu a fost trimisă nicio prezență pentru această clasă.</p>'}</div>`;
 }
 
 // Corectarea unei căsuțe din centralizator.
