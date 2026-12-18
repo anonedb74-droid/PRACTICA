@@ -73,6 +73,12 @@
   td.celula{cursor:pointer;} td.celula:hover{outline:2px solid var(--track); outline-offset:-2px;}
   @media print{ td.celula{outline:none !important;} }
   td.P{color:var(--ok); font-weight:700;} td.A{color:var(--danger); font-weight:700; background:#FBEFEE;}
+  /* Săptămânile în centralizator: linie groasă la început de săptămână, săptămânile alternante colorate */
+  th.sapt{background:#DCE6F2; text-align:center; font-size:12px; -webkit-print-color-adjust:exact; print-color-adjust:exact;}
+  th.sapt.alt{background:#F3E6C8;}
+  .sapt-start{border-left:3px solid #4A5A70 !important;}
+  td.s-alt:not(.A){background:#FBF6EA; -webkit-print-color-adjust:exact; print-color-adjust:exact;}
+  th.s-alt{background:#F7EED9;}
   td.A.cat{color:#fff; background:#6B3FA0; white-space:nowrap; -webkit-print-color-adjust:exact; print-color-adjust:exact;}
   .lista-bife{list-style:none; margin:0; padding:0;}
   .lista-bife li{display:flex; align-items:center; gap:12px; padding:12px 10px; border:1px solid var(--border); border-radius:10px; margin-bottom:8px; background:#fff; cursor:pointer; font-size:17px; font-weight:600; user-select:none;}
@@ -590,20 +596,34 @@ function stareElev(c, e, zi){
   for (const f of c.firme){ const p = (state.prezente[f.cod] || {})[zi]; if (!p) continue; if (p.prezenti.includes(e.id)) return 'P'; if (p.absenti.includes(e.id)) return 'A'; }
   return '';
 }
+// Săptămâna unei zile = data zilei de luni (zilele sunt „AAAA-LL-ZZ”).
+function luniSapt(zi){ const [a, l, z] = zi.split('-').map(Number); const d = new Date(Date.UTC(a, l - 1, z)); d.setUTCDate(d.getUTCDate() - ((d.getUTCDay() + 6) % 7)); return d.toISOString().slice(0, 10); }
+// Pentru fiecare zi: clasele CSS de săptămână; plus grupele pentru rândul de antet.
+function grupeSaptamani(zile){
+  const grupe = [], cls = [];
+  zile.forEach((z, i) => { const k = luniSapt(z); if (!grupe.length || grupe[grupe.length - 1].k !== k) grupe.push({k, zile: []}); const g = grupe[grupe.length - 1]; g.zile.push(z);
+    const alt = (grupe.length - 1) % 2 === 1; cls[i] = (g.zile.length === 1 && i > 0 ? ' sapt-start' : '') + (alt ? ' s-alt' : ''); });
+  return {grupe, cls};
+}
+function antetSaptamani(grupe){
+  return grupe.map((g, i) => { const a = g.zile[0], b = g.zile[g.zile.length - 1];
+    const interval = a === b ? `${a.slice(8)}.${a.slice(5, 7)}` : `${a.slice(8)}.${a.slice(5, 7)} – ${b.slice(8)}.${b.slice(5, 7)}`;
+    return `<th class="sapt${i % 2 ? ' alt' : ''}${i ? ' sapt-start' : ''}" colspan="${g.zile.length}">Săptămâna ${i + 1} · ${interval}</th>`; }).join('');
+}
 function tabPrezenta(){
   const clase = state.clase.filter(c => !c.arhivata);
   if (!clase.length) return `<h2>Prezență</h2><p class="tab-desc">Centralizatorul pe zile.</p><div class="card"><p style="margin:0;">Nu ai nicio clasă încă.</p></div>`;
   if (!clasaDupaId(clasaAleasa) || clasaDupaId(clasaAleasa).arhivata) clasaAleasa = clase[0].id;
   const c = clasaDupaId(clasaAleasa);
   if (incarcatPentru !== c.id && !seIncarca) incarcaPrezente(c);
-  const zile = zileClasa(c);
+  const zile = zileClasa(c), SS = grupeSaptamani(zile);
   let randuri = '';
   c.firme.forEach(f => {
     const el = c.elevi.filter(e => e.firmaId === f.id && (!e.arhivat || zile.some(z => stareElev(c, e, z)))).sort((a, b) => a.nume.localeCompare(b.nume, 'ro'));
     if (!el.length) return;
     randuri += `<tr><th colspan="${zile.length + 3}">${esc(f.nume)}</th></tr>` + el.map((e, i) => {
-      let abs = 0; const celule = zile.map(z => { const s = stareElev(c, e, z); if (s === 'A') abs++; const cat = s === 'A' && !!state.catalog[cheieCat(e.id, z)];
-        return `<td class="c ${s}${cat ? ' cat' : ''} celula" title="${cat ? 'Trecută în catalog. ' : ''}Atinge ca să modifici" onclick="editCelula('${c.id}','${e.id}','${z}')">${cat ? 'A✓' : s || '–'}</td>`; }).join('');
+      let abs = 0; const celule = zile.map((z, zi_) => { const s = stareElev(c, e, z); if (s === 'A') abs++; const cat = s === 'A' && !!state.catalog[cheieCat(e.id, z)];
+        return `<td class="c ${s}${cat ? ' cat' : ''}${SS.cls[zi_]} celula" title="${cat ? 'Trecută în catalog. ' : ''}Atinge ca să modifici" onclick="editCelula('${c.id}','${e.id}','${z}')">${cat ? 'A✓' : s || '–'}</td>`; }).join('');
       return `<tr><td class="c">${i + 1}</td><td style="white-space:nowrap;">${esc(e.nume)}</td>${celule}<td class="c"><b>${abs}</b></td></tr>`;
     }).join('');
   });
@@ -611,7 +631,7 @@ function tabPrezenta(){
   <div class="card rand intre fara-print"><label class="small">Clasa <select onchange="clasaAleasa=this.value;deseneaza()">${clase.map(x => `<option value="${x.id}" ${x.id === c.id ? 'selected' : ''}>${esc(x.nume)}</option>`).join('')}</select></label>
     <div class="rand">${zile.length ? `<select id="zi-sterge" aria-label="Ziua de șters"><option value="">Șterge o zi…</option>${zile.map(z => `<option value="${z}">${fmtZi(z)}</option>`).join('')}</select><button class="btn mic pericol" onclick="stergeZiClasa('${c.id}', document.getElementById('zi-sterge').value)">Șterge ziua</button>` : ''}<button class="btn mic" onclick="incarcatPentru='';deseneaza()">Reîmprospătează</button><button class="btn mic" onclick="window.print()">Tipărește / Salvează PDF</button><button class="btn mic primar" onclick="exportExcel()">Export Excel</button></div></div>
   <div class="numai-print"><h2>Prezența la practica comasată — clasa ${esc(c.nume)}</h2><p>Coordonator: ${esc(state.setari.coordonator)} · A✓ = absență trecută în catalog</p></div>
-  <div class="card">${seIncarca ? '<p class="small">Se aduc prezențele…</p>' : ''}${zile.length ? `<div class="tabel-wrap"><table><tr><th class="c">Nr.</th><th>Elev</th>${zile.map(z => `<th class="c">${z.slice(8)}.${z.slice(5, 7)}<span class="zi-sapt">${ziSapt(z)}</span></th>`).join('')}<th class="c">Absențe</th></tr>${randuri}</table></div>` : '<p style="margin:0;">Încă nu a fost trimisă nicio prezență pentru această clasă.</p>'}</div>`;
+  <div class="card">${seIncarca ? '<p class="small">Se aduc prezențele…</p>' : ''}${zile.length ? `<div class="tabel-wrap"><table><tr><th class="c" rowspan="2">Nr.</th><th rowspan="2">Elev</th>${antetSaptamani(SS.grupe)}<th class="c" rowspan="2">Absențe</th></tr><tr>${zile.map((z, i) => `<th class="c${SS.cls[i]}">${z.slice(8)}.${z.slice(5, 7)}<span class="zi-sapt">${ziSapt(z)}</span></th>`).join('')}</tr>${randuri}</table></div>` : '<p style="margin:0;">Încă nu a fost trimisă nicio prezență pentru această clasă.</p>'}</div>`;
 }
 
 // Corectarea unei căsuțe din centralizator.
